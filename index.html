@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Veloboard</title>
+<link rel="icon" type="image/png" href="assets/favicon-64.png">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#0f1522">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="mobile.css">
+<script src="mobile.js"></script>
+
+<script>
+  // apply saved theme before paint (dark is the default)
+  (function () {
+    var q = new URLSearchParams(location.search).get("theme");
+    if (q === "light" || q === "dark") localStorage.setItem("cd-theme", q);
+    document.documentElement.dataset.theme = localStorage.getItem("cd-theme") || "dark";
+  })();
+</script>
+<script src="vendor/plotly.min.js"></script>
+<script src="motion.js"></script>
+</head>
+<body>
+<div class="app">
+  <nav class="sidebar" aria-label="Sections">
+    <div class="brand"><img class="brand-logo" src="assets/veloboard-icon-256.png" alt="" width="28" height="28">Veloboard</div>
+    <div class="nav-group">Analyse</div>
+    <a href="#overview" data-page="overview"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</a>
+    <a href="#performance" data-page="performance"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14l4-4"/><path d="M3.3 19a10 10 0 1 1 17.4 0"/></svg>Performance</a>
+    <a href="#training-load" data-page="training-load"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Training load</a>
+    <a href="#endurance" data-page="endurance"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>Endurance</a>
+    <a href="#power" data-page="power"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Power analysis</a>
+    <a href="#heart-rate" data-page="heart-rate"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>Heart rate analysis</a>
+    <div class="nav-group">Plan</div>
+    <a href="#plan" data-page="plan"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Training calendar</a>
+    <a href="#goals" data-page="goals"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Progress &amp; goals</a>
+    <div class="nav-group">Rides</div>
+    <a href="#activities" data-page="activities"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM12 17.5V14l-3-3 4-3 2 3h2"/></svg>Activity explorer</a>
+    <a href="#records" data-page="records"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2C7.9 18.8 7 20.2 7 22M14 14.7V17c0 .6.5 1 1 1.2 1.2.6 2 2 2 3.8M18 2H6v7a6 6 0 0 0 12 0z"/></svg>Personal records</a>
+    <div class="nav-gap"></div>
+    <a href="#settings" data-page="settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
+    <div class="sidebar-foot">
+      <button id="theme-toggle" class="ghost" type="button">Light mode</button>
+    </div>
+  </nav>
+
+  <main>
+    <header class="topbar">
+      <div class="titles"><h1 id="page-title">Overview</h1><p id="page-sub" class="page-sub"></p></div>
+      <div class="sync">
+        <span id="sync-status" class="muted">Last sync: …</span>
+        <button id="sync-btn" type="button">Sync now</button>
+      </div>
+    </header>
+
+    <section class="filters" aria-label="Filters">
+      <div class="seg" id="range" role="radiogroup" aria-label="Date range">
+        <button data-v="7d">7 days</button><button data-v="30d">30 days</button>
+        <button data-v="90d">90 days</button><button data-v="6m">6 months</button>
+        <button data-v="1y">1 year</button><button data-v="ytd">Year to date</button><button data-v="all">All time</button>
+      </div>
+      <div class="chips" id="cats" aria-label="Activity types">
+        <button data-v="outdoor"><i class="key" style="--k:var(--cat-outdoor)"></i>Outdoor</button>
+        <button data-v="virtual"><i class="key" style="--k:var(--cat-virtual)"></i>Virtual</button>
+        <button data-v="indoor"><i class="key" style="--k:var(--cat-indoor)"></i>Indoor</button>
+        <button data-v="other"><i class="key" style="--k:var(--cat-other)"></i>Other</button>
+      </div>
+      <div class="seg" id="bucket" role="radiogroup" aria-label="Group by">
+        <button data-v="day">Day</button><button data-v="week">Week</button>
+        <button data-v="month">Month</button><button data-v="year">Year</button>
+      </div>
+    </section>
+
+    <div id="page-overview" class="page">
+      <p id="range-label" class="muted range-label"></p>
+      <section class="kpis" id="kpis" aria-label="Key figures"></section>
+      <section class="grid">
+        <article class="card" data-chart="distance">
+          <header><h2>Distance</h2>
+            <div class="seg small" data-view><button data-v="period">Per period</button><button data-v="cumulative">Cumulative</button></div>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+        <article class="card" data-chart="hours">
+          <header><h2>Riding time</h2>
+            <div class="seg small" data-view><button data-v="period">Per period</button><button data-v="yoy">Year over year</button></div>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+        <article class="card" data-chart="elevation">
+          <header><h2>Elevation gain</h2>
+            <div class="seg small" data-view><button data-v="period">Per period</button><button data-v="cumulative">Cumulative</button></div>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+        <article class="card" data-chart="rides">
+          <header><h2>Rides</h2><span></span>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+        <article class="card" data-chart="distribution">
+          <header><h2>Activity distribution</h2>
+            <div class="seg small" data-view><button data-v="distance_km">Distance</button><button data-v="hours">Time</button><button data-v="rides">Rides</button></div>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+        <article class="card wide" data-chart="calendar">
+          <header><h2>Training consistency</h2>
+            <div class="seg small" data-view><button data-v="distance_km">Distance</button><button data-v="hours">Time</button></div>
+            <button class="ghost small" data-table>Table</button></header>
+          <div class="plot"></div><div class="table-wrap" hidden></div>
+        </article>
+      </section>
+      <p class="muted footnote">Rides flagged as double recordings are left out of all totals.
+        Badges show where a number comes from: <b>Garmin</b> imported, <b>Calculated</b> by this app,
+        <b>Manual</b> entered by you, <b>Estimated</b> model-based.</p>
+    </div>
+
+    <div id="page-dynamic" class="page" hidden></div>
+
+    <div id="page-placeholder" class="page" hidden>
+      <div class="card empty"><h2 id="ph-title"></h2><p id="ph-text" class="muted"></p></div>
+    </div>
+  </main>
+</div>
+<div id="error" class="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+<script src="pages.js"></script>
+</body>
+</html>
