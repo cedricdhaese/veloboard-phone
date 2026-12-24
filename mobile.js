@@ -165,6 +165,10 @@
     if (path === "health") return json({ ok: true });
     if (path === "sync/status") return json({ ...core["sync/status"], running: false, message: null });
     if (["settings", "athlete", "records", "goals", "plan/templates", "plan/summary"].includes(path)) return json(core[path]);
+    if (path === "progress") {
+      const d = core[`progress?weeks=${q.get("weeks") || 8}`];
+      return d ? json(d) : fail(404, "Progress reaches this phone with the next publish from your PC.");
+    }
     if (path === "plan") return json(planSlice(core["plan/all"], q.get("start"), q.get("end")));
     let m;
     if ((m = path.match(/^plan\/workout\/(\d+)$/))) {
@@ -205,7 +209,7 @@
     const h = location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/);
     if (h) {                                               // scanned the QR code on the PC
       localStorage.setItem(KEY_LS, h[1]);
-      history.replaceState(null, "", location.pathname + location.search + "#overview");
+      history.replaceState(null, "", location.pathname + location.search + "#progress");
     }
     const stored = localStorage.getItem(KEY_LS);
     if (stored) {
@@ -285,7 +289,7 @@
     });
     root.querySelectorAll('a[href^="/api/"]').forEach((a) => a.classList.add("vb-hide"));
     ["#act-cat", "#act-ex", "#g-kind"].forEach((sel) => { const x = root.querySelector(sel); const c = x && x.closest(".card"); if (c) c.classList.add("vb-hide"); });
-    const page = (location.hash || "#overview").slice(1).split("/")[0];
+    const page = (location.hash || "#progress").slice(1).split("/")[0];
     const scopes = [...root.querySelectorAll("dialog")];
     if (page === "settings") scopes.push(document.getElementById("page-dynamic"));
     scopes.forEach((s) => s && s.querySelectorAll("input, select, textarea").forEach((x) => {

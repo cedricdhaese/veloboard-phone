@@ -259,17 +259,27 @@
       return;
     }
     const colors = zoneColors(m.zones.length);
+    const unit = kind === "hr" ? "bpm" : "W";
+    const absRange = (zz) => zz.lower_abs == null && zz.upper_abs == null ? ""
+      : `${zz.lower ? zz.lower_abs : "<"}${zz.lower && zz.upper_abs != null ? "–" : ""}${zz.upper_abs != null ? zz.upper_abs : "+"}`;
+    // Power zone names are long, so their watt range goes on a second line.
+    const zoneLabel = (zz) => !absRange(zz) ? zz.label : kind === "hr" ? `${zz.label} (${absRange(zz)})` : `${zz.label}<br><b>${absRange(zz)} W</b>`;
     const total = z.total_s.reduce((a, b) => a + b, 0);
     const c1 = card(g, `Time in ${kind === "hr" ? "heart-rate" : "power"} zones · ${m.name}`);
-    draw(c1.plot, [{ type: "bar", orientation: "h", y: m.zones.map((zz) => zz.label + (zz.lower_abs != null || zz.upper_abs != null ? ` (${zz.lower ? zz.lower_abs : "<"}${zz.lower && zz.upper_abs != null ? "–" : ""}${zz.upper_abs != null ? zz.upper_abs : "+"})` : "")), x: z.total_s.map((s) => s / total * 100),
+    draw(c1.plot, [{ type: "bar", orientation: "h", y: m.zones.map(zoneLabel), x: z.total_s.map((s) => s / total * 100),
       customdata: z.total_s.map((s) => (s / 3600).toFixed(1)), marker: { color: colors },
       hovertemplate: "<b>%{x:.0f}%</b> · %{customdata} h<extra>%{y}</extra>" }],
       lay({ showlegend: false, margin: { l: 150, r: 12, t: 8, b: 36 }, yaxis: { autorange: "reversed", tickfont: { color: css("--ink-2") } },
         xaxis: { ...baseLayout().xaxis, ticksuffix: "%", showgrid: true, gridcolor: css("--grid") } }));
     c1.table(["Zone", "Range", "Hours", "Share"], m.zones.map((zz, i) => [zz.label,
       `${fmt(zz.lower * 100)}–${zz.upper == null ? "…" : fmt(zz.upper * 100)}% ${m.basis === "ftp" ? "FTP" : m.basis === "lthr" ? "LTHR" : m.basis === "hrr" ? "HRR" : "HRmax"}`
-        + (zz.lower_abs != null || zz.upper_abs != null ? ` (${zz.lower ? zz.lower_abs : "<"}${zz.lower && zz.upper_abs != null ? "–" : ""}${zz.upper_abs != null ? zz.upper_abs : "+"} bpm)` : ""),
+        + (absRange(zz) ? ` (${absRange(zz)} ${unit})` : ""),
       fmt(z.total_s[i] / 3600, 1), fmt(z.total_s[i] / total * 100) + "%"]));
+    if (kind === "power" && z.threshold) {
+      const older = (z.ride_ftps || []).filter((w) => w !== z.threshold);
+      c1.plot.after(note(`Watt ranges are for your current FTP (${fmt(z.threshold)} W, since ${fmtDate(z.ftp_from)}).`
+        + (older.length ? ` Rides from before that were sorted with the FTP valid on their date (${older.map((w) => fmt(w)).join(", ")} W).` : "")));
+    }
     const byKey = state.bucket === "week" || state.bucket === "day" ? "by_week" : "by_month";
     const periods = Object.keys(z[byKey]);
     const c2 = card(g, `Zone distribution per ${byKey === "by_week" ? "week" : "month"} (% of time)`);
@@ -837,7 +847,147 @@
     g.append(dc);
   }
 
-  // ------------------------------------------------------------ Progress & goals
+  // ------------------------------------------------------------ My progress
+  const PROG_STATUS = { improving: ["▲", "Improving"], steady: ["■", "No clear change"], slipping: ["▼", "Worse for now"], unknown: ["○", "Not enough data"] };
+  const statusPill = (st) => el("span", { class: `pstat ${st}` }, el("i", { "aria-hidden": "true", text: PROG_STATUS[st][0] }), PROG_STATUS[st][1]);
+  const dayMonth = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+  async function renderProgress(root) {
+    const weeks = [6, 8, 12].includes(+localStorage.getItem("cd-progress-weeks")) ? +localStorage.getItem("cd-progress-weeks") : 8;
+    const d = await api(`/api/progress?weeks=${weeks}`);
+    root.replaceChildren();
+    if (!d.has_rides) { root.append(note("No rides yet. Sync your rides first, then this page shows whether you are getting fitter.")); return; }
+    const inBlock = (iso) => iso >= d.now[0];
+    const muted = css("--ink-2"), ring = { color: css("--surface"), width: 2 };
+
+    // the answer
+    const seg = el("div", { class: "seg small", role: "group", "aria-label": "Length of the block" });
+    d.options.forEach((w) => {
+      const b = el("button", { text: `${w} weeks`, "aria-pressed": String(w === weeks), onclick: () => { localStorage.setItem("cd-progress-weeks", w); renderProgress(root).catch((e) => showError(e.message)); } });
+      b.classList.toggle("on", w === weeks);
+      seg.append(b);
+    });
+    root.append(el("section", { class: `prog-hero ${d.verdict.level}` },
+      el("div", { class: "prog-mark", "aria-hidden": "true", text: PROG_STATUS[d.verdict.level][0] }),
+      el("div", { class: "prog-answer" }, el("h2", { text: d.verdict.title }), el("p", { text: d.verdict.text })),
+      el("div", { class: "prog-block" }, el("span", { class: "muted small", text: "Look at the last" }), seg,
+        el("span", { class: "muted small", text: `${dayMonth(d.now[0])} to ${fmtDate(d.now[1])}` }))));
+
+    // the three signs
+    const signs = el("section", { class: "grid prog-signs" });
+    root.append(signs);
+    function signCard(key, title, big, unit, caption, opts = {}) {
+      const s = d.signs[key], c = card(signs, title, { height: 210, ...opts });
+      const value = el("div", { class: "prog-big" }, el("b", { text: big }), unit ? el("small", { text: unit }) : null, el("span", { class: "muted", text: caption }));
+      c.plot.before(el("div", { class: "prog-head" }, statusPill(s.status), value, el("p", { class: "prog-text", text: s.text })));
+      return c;
+    }
+    const small = (extra = {}) => lay({ margin: { l: 40, r: 10, t: 10, b: 30 }, legend: { ...baseLayout().legend, y: -0.2 }, ...extra });
+    const dots = (name, pts, get, color, hover) => ({ type: "scatter", mode: "markers", name, x: pts.map((p) => p.date), y: pts.map(get),
+      customdata: pts.map((p) => [esc(p.name || "Ride"), fmtDate(p.date), hover ? hover(p) : ""]), marker: { color, size: 10, line: ring } });
+    const split = (pts) => [["Earlier", pts.filter((p) => !inBlock(p.date)), css("--prog-before")], [`Last ${weeks} weeks`, pts.filter((p) => inBlock(p.date)), css("--accent")]].filter(([, p]) => p.length);
+    const refLine = (y, text) => ({ shapes: [{ type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y, line: { color: muted, width: 1.5, dash: "dash" } }],
+      annotations: [{ xref: "paper", x: 0, xanchor: "left", y, yanchor: "top", text, showarrow: false, font: { size: 11, color: muted } }] });
+
+    const h = d.signs.heart;
+    const hc = signCard("heart", "Fewer heartbeats for the same power?", h.now_hr == null ? "N/A" : fmt(h.now_hr), h.now_hr == null ? "" : "bpm",
+      h.benchmark_w ? `at ${h.benchmark_w} W${h.prev_hr == null ? "" : ` · was ${fmt(h.prev_hr)}`}` : "");
+    if (h.rides.length) {
+      const hrs = h.rides.map((r) => r.hr).concat(h.target_hr ? [h.target_hr] : []);
+      draw(hc.plot, split(h.rides).map(([n, p, c]) => ({ ...dots(n, p, (r) => r.hr, c, (r) => `${fmt(r.np_w)} W, ${fmt(r.hours * 60)} min`),
+        hovertemplate: "<b>%{y:.0f} bpm</b> at %{customdata[2]}<br>%{customdata[0]}<br>%{customdata[1]}<extra></extra>" })),
+        small({ xaxis: dateX(), yaxis: yTitle("bpm, lower is better", { range: [Math.min(...hrs) - 6, Math.max(...hrs) + 4] }), ...(h.target_hr ? refLine(h.target_hr, `Clear progress: ${h.target_hr} bpm or lower`) : {}) }));
+    } else emptyMsg(hc.plot, "No comparable trainer rides yet.");
+    hc.table(["Date", "Ride", "Power (W)", "Heart rate (bpm)"], h.rides.slice().reverse().map((r) => [fmtDate(r.date), r.name, fmt(r.np_w), fmt(r.hr)]));
+
+    const e = d.signs.efforts, bars = e.curve.filter((c) => c.before || c.now), top = e.top || e.curve.find((c) => c.duration_s === 1200);
+    const ec = signCard("efforts", "More power when you go all-out?", top.now ? fmt(top.now.value) : "N/A", top.now ? "W" : "",
+      top.now ? `for ${top.label}${top.before ? ` · was ${fmt(top.before.value)}` : ""}` : "", { views: [["cmp", "Then and now"], ["time", "Over time"]], view: "cmp", onView: drawEfforts });
+    function drawEfforts(v) {
+      if (!bars.length) { emptyMsg(ec.plot, "No rides with complete power data yet."); return; }
+      if (v === "cmp") {
+        const bar = (name, k, color) => ({ type: "bar", name, x: bars.map((c) => c.label), y: bars.map((c) => c[k] && c[k].value), marker: { color },
+          customdata: bars.map((c) => c[k] ? [esc(c[k].name || "Ride"), fmtDate(c[k].date)] : ["", ""]),
+          hovertemplate: `<b>%{y:.0f} W</b> for %{x}<br>%{customdata[0]}<br>%{customdata[1]}<extra>${name}</extra>` });
+        draw(ec.plot, [bar("Year before", "before", css("--prog-before")), bar(`Last ${weeks} weeks`, "now", css("--accent"))],
+          small({ barmode: "group", bargroupgap: 0.08, xaxis: { ...baseLayout().xaxis, type: "category" }, yaxis: yTitle("W") }));
+        ec.table(["Effort", "Year before (W)", `Last ${weeks} weeks (W)`, "Difference"], bars.map((c) => [c.label, c.before ? `${fmt(c.before.value)} (${dayMonth(c.before.date)})` : "N/A",
+          c.now ? `${fmt(c.now.value)} (${dayMonth(c.now.date)})` : "N/A", c.gain_w == null ? "" : `${c.gain_w > 0 ? "+" : ""}${fmt(c.gain_w)}`]));
+      } else {
+        draw(ec.plot, e.progression.filter((p) => p.points.length).map((p, i) => ({ type: "scatter", mode: "lines+markers", name: p.label,
+          x: [...p.points.map((q2) => q2.date), d.now[1]], y: [...p.points.map((q2) => q2.value), p.points[p.points.length - 1].value],
+          line: { shape: "hv", width: 2, color: css(SLOT[i]) }, marker: { size: [...p.points.map(() => 8), 0], line: ring },
+          customdata: [...p.points.map((q2) => esc(q2.name || "Ride")), "Still your best today"], hovertemplate: `<b>%{y:.0f} W</b> for ${p.label}<br>%{customdata}<br>%{x|%d %b %Y}<extra></extra>` })),
+          small({ xaxis: dateX(), yaxis: yTitle("W, best so far", { rangemode: "normal" }) }));
+        ec.table(["Date", "Effort", "New best (W)", "Ride"], e.progression.flatMap((p) => p.points.map((q2) => [q2.date, p.label, fmt(q2.value), q2.name])).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map((r) => [fmtDate(r[0]), ...r.slice(1)]));
+      }
+    }
+    drawEfforts("cmp");
+
+    const n = d.signs.endurance;
+    const nc = signCard("endurance", "Still strong on tired legs?", n.now ? fmt(n.now.value) : "N/A", n.now ? "W" : "",
+      n.now ? `for 20 min after 2 h${n.before ? ` · was ${fmt(n.before.value)}` : ""}` : "", { views: [["late", "After 2 h"], ["drift", "Heart rate drift"]], view: "late", onView: drawLate });
+    function drawLate(v) {
+      const late = v === "late", pts = late ? n.rides : n.decoupling;
+      nc.table(late ? ["Date", "Ride", "Best 20 min after 2 h (W)"] : ["Date", "Ride", "Drift (%)", "Power (W)"],
+        pts.slice().reverse().map((r) => [fmtDate(r.date), r.name, fmt(r.value, late ? 0 : 1), ...(late ? [] : [fmt(r.power_w)])]));
+      if (!pts.length) { emptyMsg(nc.plot, late ? "No long rides with power yet." : "No ride yet with 70 steady minutes and even power."); return; }
+      const ys = pts.map((p) => p.value);
+      draw(nc.plot, split(pts).map(([name, p, c]) => ({ ...dots(name, p, (r) => r.value, c, (r) => late ? "" : ` at ${fmt(r.power_w)} W`),
+        hovertemplate: `<b>%{y:${late ? ".0f} W" : ".1f} %"}</b>%{customdata[2]}<br>%{customdata[0]}<br>%{customdata[1]}<extra></extra>` })),
+        small({ xaxis: dateX(), yaxis: late ? yTitle("W, best 20 min", { range: [Math.min(...ys) - 20, Math.max(...ys) + 20] }) : yTitle("%, lower is better", { range: [Math.min(0, ...ys) - 1.5, Math.max(6, ...ys) + 1.5] }),
+          ...(late ? {} : refLine(5, "Under 5%: strong endurance")) }));
+    }
+    drawLate("late");
+
+    // wins, targets, next rides, work done
+    const g = el("section", { class: "grid prog-more" });
+    root.append(g);
+    const box = (title, sub) => { const c = el("article", { class: "card" }, el("header", {}, el("h2", { text: title }), sub ? el("span", { class: "muted small", text: sub }) : null)); g.append(c); return c; };
+    const val = (v, unit) => `${fmt(v, unit === "km" ? 1 : 0)} ${unit}`;
+
+    const wc = box("Your latest wins", d.wins_in_block ? `${d.wins_in_block} in the last ${weeks} weeks` : "");
+    if (!d.wins.length) wc.append(el("p", { class: "muted", text: "Beat one of your bests and it appears here." }));
+    const wl = el("ol", { class: "wins" });
+    d.wins.slice(0, 6).forEach((w) => wl.append(el("li", { class: inBlock(w.date) ? "new" : "" }, el("a", { href: `#activity/${w.id}` },
+      el("span", { class: "win-what" }, el("b", { text: w.what }), el("small", { class: "muted", text: `${fmtDate(w.date)} · ${w.name || "Ride"}` })),
+      el("span", { class: "win-val" }, el("b", { text: val(w.value, w.unit) }), el("small", { text: `▲ ${val(w.value - w.previous, w.unit)}` }))))));
+    wc.append(wl);
+
+    const tc = box("Within reach", "Next step above your best of the last year");
+    d.targets.forEach((t) => {
+      const pct = Math.max(3, Math.min(100, (t.value - t.start) / (t.target - t.start) * 100));
+      // subtract the numbers as shown, so 283 W and 290 W always read "7 W to go"
+      const dg = t.unit === "km" ? 1 : 0, left = t.target - +t.value.toFixed(dg);
+      tc.append(el("div", { class: "reach" },
+        el("div", { class: "reach-top" }, el("b", { text: t.what }), el("span", { text: `${val(t.value, t.unit)} → ${fmt(t.target)} ${t.unit}${t.from_goal ? " (your goal)" : ""}` })),
+        el("div", { class: "meter", role: "img", "aria-label": `${val(left, t.unit)} to go` }, el("div", { class: "fill", style: `width:${pct}%` })),
+        el("small", { class: "muted", text: `${val(left, t.unit)} to go` })));
+    });
+    if (!d.targets.length) tc.append(el("p", { class: "muted", text: "Appears after your first rides with power." }));
+
+    const nx = box("What to ride next", "These rides show progress best");
+    d.next.forEach((s) => nx.append(el("div", { class: "nextride" + (s.due_now ? " due" : "") },
+      el("div", { class: "reach-top" }, el("b", { text: s.title }), el("span", { class: "due-tag", text: s.due_now ? "Due now" : `By ${dayMonth(s.due)}` })),
+      el("p", { class: "muted", text: s.text + (s.last ? ` Last one: ${dayMonth(s.last)}.` : "") }))));
+
+    const f = d.effort, wk = box("The work behind it", `Last ${weeks} weeks`);
+    const stat = (v, unit, label, cmp) => el("div", { class: "work" }, el("div", { class: "prog-big" }, el("b", { text: v }), el("small", { text: unit })), el("div", { text: label }), el("small", { class: "muted", text: cmp }));
+    wk.append(el("div", { class: "workrow" },
+      stat(fmt(f.now.hours, 1), "h", "riding time", `${fmt(f.previous.hours, 1)} h in the ${weeks} weeks before`),
+      stat(fmt(f.now.distance_km), "km", "distance", `${fmt(f.previous.distance_km)} km before`),
+      stat(fmt(f.now.rides), "", "rides", `${fmt(f.previous.rides)} before`),
+      stat(fmt(f.week_streak), "", `week${f.week_streak === 1 ? "" : "s"} in a row with a ride`, "keep it going")),
+      el("p", { class: "muted small", text: "This is what you put in, not proof of fitness. The three signs above show what you get out of it." }));
+
+    root.append(el("details", { class: "goal-hist explain" }, el("summary", { text: "How this page decides" }), Object.assign(el("div"), { innerHTML: `
+      <h3>Fewer heartbeats</h3>Only steady trainer rides of 40 to 75 minutes within 5 W of each other are compared (variability index up to 1.05), and the middle value of this block is set against the block before. Under 3% difference counts as normal variation. It takes at least 2 rides in each block.
+      <h3>More power</h3>Your best 5, 20 and 60 minutes in this block against your best of the year before it. At least 2% more counts as better. A lower value never counts as worse, because it usually means you did not go all-out.
+      <h3>Tired legs</h3>Your best 20 minutes that start after 2 hours of riding, compared in the same way. Heart rate drift is only shown for rides with about the same power in both halves.
+      <h3>Good to know</h3>Pedals and trainer can differ by a few percent, so a small gain between an outdoor and a trainer ride may be the power meter.` })));
+  }
+
+  // ------------------------------------------------------------ Goals
   const PERIOD_LABEL = { week: "every week", month: "every month", year: "every year", by_date: "by a date" };
   function goalCard(g, gl, reload) {
     const unitFmt = (v) => v == null ? "N/A" : `${fmt(v, g.unit === "h" || (g.unit === "km" && v < 100) ? 1 : 0)} ${g.unit}`;
@@ -1340,7 +1490,8 @@
     settings: { title: "Settings", render: wrap(renderSettings), filters: false },
     activities: { title: "Activity explorer", render: wrap(renderExplorer) },
     plan: { title: "Training calendar", render: wrap(renderPlan), filters: false },
-    goals: { title: "Progress & goals", render: wrap(renderGoals), filters: false },
+    progress: { title: "My progress", render: wrap(renderProgress), filters: false },
+    goals: { title: "Goals", render: wrap(renderGoals), filters: false },
     activity: { title: "Ride details", render: wrap(renderActivity), filters: false, nav: "activities" },
   };
 })();

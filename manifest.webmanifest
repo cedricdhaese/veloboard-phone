@@ -2,7 +2,7 @@
   "name": "Veloboard",
   "short_name": "Veloboard",
   "description": "Your cycling dashboard, synced from Veloboard on your PC",
-  "start_url": "./#overview",
+  "start_url": "./#progress",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",

@@ -284,7 +284,7 @@ function bind() {
 function themeLabel() { $("#theme-toggle").textContent = document.documentElement.dataset.theme === "dark" ? "Light mode" : "Dark mode"; }
 
 function route() {
-  const parts = (location.hash || "#overview").slice(1).split("/");
+  const parts = (location.hash || "#progress").slice(1).split("/");   // Progress is the start page
   const page = parts[0];
   state.param = parts.slice(1).join("/") || null;
   const impl = window.PAGE_IMPL || {};

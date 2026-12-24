@@ -1,5 +1,5 @@
 // Veloboard phone app service worker: works offline with the last copy, and keeps downloads small.
-const VERSION = "c22ca8da1e51";
+const VERSION = "e4d84c61e057";
 const SHELL = "vb-shell-" + VERSION, DATA = "vb-data";
 const SHELL_FILES = ["./", "index.html", "app.js", "pages.js", "motion.js", "style.css", "mobile.js", "mobile.css",
   "vendor/plotly.min.js", "assets/veloboard-icon-256.png", "assets/favicon-64.png", "manifest.webmanifest", "icon-192.png", "config.json"];
